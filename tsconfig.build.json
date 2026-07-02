@@ -1,0 +1,12 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"module": "ESNext",
+		"noEmit": false,
+		"rewriteRelativeImportExtensions": true,
+		"outDir": "dist",
+		"rootDir": "src",
+		"verbatimModuleSyntax": false
+	},
+	"include": ["src"]
+}
