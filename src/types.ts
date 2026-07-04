@@ -30,7 +30,8 @@ export interface FailureEvent {
 	owner: string;
 	repo: string;
 	runId: number;
-	headSha: string;
+	// Optional guard: when set, intake verifies it matches the run's head SHA.
+	headSha?: string;
 }
 
 // Per-repo policy loaded from .github/pitcrew.yml, with safe defaults.
