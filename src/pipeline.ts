@@ -1,6 +1,9 @@
 import type { GitHubApi } from "./github/api.ts";
 import { assembleContext } from "./intake/intake.ts";
 import type { ContextBundle } from "./intake/types.ts";
+import { reproduceFailure } from "./sandbox/reproduce.ts";
+import type { SandboxRunner } from "./sandbox/runner.ts";
+import type { ReproductionResult } from "./sandbox/types.ts";
 import type { FailureEvent, PipelineOutcome, RepoConfig } from "./types.ts";
 
 // Everything the pipeline needs from the outside world, injected by the
@@ -9,6 +12,7 @@ import type { FailureEvent, PipelineOutcome, RepoConfig } from "./types.ts";
 // The pipeline itself never reads env vars or talks HTTP directly.
 export interface PipelineDeps {
 	github: GitHubApi;
+	sandbox: SandboxRunner;
 }
 
 // Observation points for callers (CLI summaries, bundle dumps); these grow
@@ -17,6 +21,7 @@ export interface PipelineDeps {
 // contract, which only reports the final outward action.
 export interface PipelineHooks {
 	onContextBundle?: (bundle: ContextBundle) => void | Promise<void>;
+	onReproductionResult?: (result: ReproductionResult) => void | Promise<void>;
 }
 
 /**
@@ -45,13 +50,21 @@ export async function runPipeline(
 	}
 	await hooks.onContextBundle?.(intake.bundle);
 
-	// Stage 2 — Sandboxed reproduction
+	// Stage 2 — Sandboxed reproduction. Operational failures are represented
+	// as "cannot-run", allowing Stage 3 to degrade to log-only diagnosis.
+	const reproduction = await reproduceFailure(deps.sandbox, {
+		bundle: intake.bundle,
+		recipeOverride: config.reproRecipe,
+		imageOverride: config.reproImage,
+	});
+	await hooks.onReproductionResult?.(reproduction);
+
 	// Stage 3 — Agentic diagnosis → structured Verdict
 	// Stage 4 — Fix & verify (gated on confidence + config.mode)
 	// Stage 5 — Action gate (PR / comment / dry-run)
 	// Stage 6 — Trace + record outcome
 	return {
 		kind: "skipped",
-		reason: "intake complete; pipeline stages 2–6 not implemented yet",
+		reason: `intake + sandbox reproduction complete (sandbox: ${reproduction.kind} — ${reproduction.reason}); pipeline stages 3–6 not implemented yet`,
 	};
 }

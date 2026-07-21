@@ -1,0 +1,24 @@
+2026-07-01T12:00:00.0000000Z ##[group]Operating System
+2026-07-01T12:00:00.0000000Z Ubuntu 24.04.2 LTS
+2026-07-01T12:00:00.0000000Z ##[endgroup]
+2026-07-01T12:00:00.0000000Z Prepare all required actions
+2026-07-01T12:00:01.0000000Z ##[group]Run actions/checkout@v4
+2026-07-01T12:00:01.0000000Z with:
+2026-07-01T12:00:01.0000000Z   fetch-depth: 1
+2026-07-01T12:00:01.0000000Z ##[endgroup]
+2026-07-01T12:00:02.0000000Z ##[group]Run npm test
+2026-07-01T12:00:02.0000000Z [36m> pitcrew@0.1.0 test[0m
+2026-07-01T12:00:02.0000000Z > vitest run
+2026-07-01T12:00:03.0000000Z npm warn deprecated inflight@1.0.6: This module is not supported
+2026-07-01T12:00:03.0000000Z npm warn deprecated inflight@1.0.6: This module is not supported
+2026-07-01T12:00:03.0000000Z npm warn deprecated inflight@1.0.6: This module is not supported
+2026-07-01T12:00:03.0000000Z npm warn deprecated inflight@1.0.6: This module is not supported
+2026-07-01T12:00:03.0000000Z npm warn deprecated inflight@1.0.6: This module is not supported
+2026-07-01T12:00:04.0000000Z [31m FAIL  test/math.test.ts > adds numbers[0m
+2026-07-01T12:00:04.0000000Z AssertionError: expected 3 to be 4
+2026-07-01T12:00:04.0000000Z     at test/math.test.ts:5:20
+2026-07-01T12:00:05.0000000Z  Tests  1 failed | 3 passed (4)
+2026-07-01T12:00:05.0000000Z ##[error]Process completed with exit code 1.
+2026-07-01T12:00:05.0000000Z ##[endgroup]
+2026-07-01T12:00:06.0000000Z Post job cleanup.
+2026-07-01T12:00:06.0000000Z ]0;terminal titleCleaning up orphan processes

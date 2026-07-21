@@ -5,6 +5,8 @@ import { Command } from "commander";
 import { createGitHubClient } from "./github/octokit.ts";
 import type { ContextBundle } from "./intake/types.ts";
 import { runPipeline } from "./pipeline.ts";
+import { createDockerSandboxRunner } from "./sandbox/docker.ts";
+import type { ReproductionResult } from "./sandbox/types.ts";
 import { defaultRepoConfig } from "./types.ts";
 
 const program = new Command();
@@ -49,6 +51,20 @@ function summarizeBundle(bundle: ContextBundle): string {
 	return lines.join("\n");
 }
 
+function summarizeReproduction(result: ReproductionResult): string {
+	const lines = [
+		`Sandbox: ${result.kind}`,
+		`  recipe=${result.recipeId ?? "(none)"} image=${result.image ?? "(none)"}`,
+	];
+	for (const step of result.steps) {
+		lines.push(
+			`  ${step.timedOut ? "TIMEOUT" : `exit=${step.exitCode ?? "unknown"}`} ${step.command} (${step.durationMs}ms)`,
+		);
+	}
+	lines.push(`  ${result.reason}`);
+	return lines.join("\n");
+}
+
 program
 	.command("run")
 	.description("Triage a single failed workflow run")
@@ -56,10 +72,18 @@ program
 	.requiredOption("--run-id <id>", "failed workflow run id")
 	.option("--sha <sha>", "head SHA of the failing run")
 	.option("--out <dir>", "dump the assembled context bundle as JSON")
+	.option("--recipe <id>", "override the reproduction recipe")
+	.option("--image <tag>", "override the reproduction container image")
 	.action(
 		async (
 			repoArg: string,
-			opts: { runId: string; sha?: string; out?: string },
+			opts: {
+				runId: string;
+				sha?: string;
+				out?: string;
+				recipe?: string;
+				image?: string;
+			},
 		) => {
 			const [owner, repo] = repoArg.split("/");
 			if (!owner || !repo) {
@@ -77,8 +101,15 @@ program
 			// behind runPipeline.
 			const outcome = await runPipeline(
 				{ owner, repo, runId: Number(opts.runId), headSha: opts.sha },
-				defaultRepoConfig,
-				{ github: createGitHubClient(token) },
+				{
+					...defaultRepoConfig,
+					reproRecipe: opts.recipe,
+					reproImage: opts.image,
+				},
+				{
+					github: createGitHubClient(token),
+					sandbox: createDockerSandboxRunner(token),
+				},
 				{
 					// Fires when Stage 1 completes; how to present the bundle
 					// (print, dump to disk) is the CLI's business, not the
@@ -94,6 +125,17 @@ program
 							);
 							await writeFile(file, JSON.stringify(bundle, null, "\t"));
 							console.log(`Bundle written to ${file}`);
+						}
+					},
+					onReproductionResult: async (result) => {
+						console.log(summarizeReproduction(result));
+						if (opts.out) {
+							const file = join(
+								opts.out,
+								`${owner}-${repo}-run${opts.runId}.repro.json`,
+							);
+							await writeFile(file, JSON.stringify(result, null, "\t"));
+							console.log(`Reproduction written to ${file}`);
 						}
 					},
 				},

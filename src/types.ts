@@ -41,6 +41,8 @@ export interface RepoConfig {
 	maxDiffLines: number;
 	confidenceThreshold: number;
 	ignoreWorkflows: string[];
+	reproRecipe?: string;
+	reproImage?: string;
 }
 
 export const defaultRepoConfig: RepoConfig = {

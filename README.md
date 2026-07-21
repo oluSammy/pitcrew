@@ -8,8 +8,11 @@ Like an F1 pit crew: the build limps in broken, gets diagnosed and repaired in m
 
 ## Development
 
+Prerequisites: Node.js 20+, Docker, `git`, and `tar`. Docker is only required
+for live sandbox reproduction; unit tests use a fake sandbox runner.
+
 ```bash
-npm install
+npm ci
 cp .env.example .env   # fill in ANTHROPIC_API_KEY and GITHUB_TOKEN
 
 npm run dev            # run the CLI in watch mode
@@ -22,10 +25,13 @@ npm test               # vitest
 
 ```bash
 # Triage one failed workflow run
-pitcrew run owner/repo --run-id 12345
+npm start -- run owner/repo --run-id 12345
 
-# Poll a repository for failures
-pitcrew watch owner/repo
+# Override Stage 2's auto-selected recipe or container image
+npm start -- run owner/repo --run-id 12345 --recipe npm-ci-test --image node:22-bookworm
 ```
+
+Stage 1 (intake) and Stage 2 (sandboxed reproduction) are implemented. Polling,
+agentic diagnosis, fix generation, and GitHub actions are not implemented yet.
 
 Production deployment is a GitHub App — see proposal §4.4 for the targeting and onboarding model.
