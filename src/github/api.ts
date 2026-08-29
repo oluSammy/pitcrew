@@ -1,6 +1,4 @@
-// Narrow port over the GitHub REST API. Intake code depends on this
-// interface, never on Octokit directly — tests inject a hand-written fake,
-// and production wires in the Octokit adapter from ./octokit.ts.
+// how to talk to GitHub (the port and its Octokit adapter)
 
 export interface WorkflowRunInfo {
 	runId: number;

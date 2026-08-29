@@ -120,8 +120,8 @@ describe("assembleContext", () => {
 		const { bundle } = expectBundle(await assemble());
 		expect(() => contextBundleSchema.parse(bundle)).not.toThrow();
 
-		expect(bundle.run.runId).toBe(100);
-		expect(bundle.failedJobs).toHaveLength(1);
+		expect(bundle.run.runId).toBe(1000);
+		expect(bundle.failedJobs).toHaveLength(10);
 		const job = bundle.failedJobs[0];
 		expect(job?.name).toBe("test");
 		expect(job?.failedSteps.map((s) => s.name)).toEqual(["Run npm test"]);

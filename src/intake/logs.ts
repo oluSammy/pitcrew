@@ -1,5 +1,6 @@
 import type { FailureWindow, LogSection, ProcessedLog } from "./types.ts";
 
+// make CI logs usable
 // Pre-processing keeps raw CI logs out of LLM contexts: strip noise, index
 // the structure, and pull out small failure-relevant windows. Stage 3 gets a
 // search tool over the processed text, plus the windows verbatim.

@@ -1,3 +1,4 @@
+// the orchestrator that assembles the bundle
 import type {
 	CompareResult,
 	GitHubApi,
