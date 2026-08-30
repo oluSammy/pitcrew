@@ -2,6 +2,10 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Command } from "commander";
+import { createAnthropicAgentModel, DEFAULT_MODEL } from "./agent/anthropic.ts";
+import type { DiagnosisResult } from "./agent/diagnose.ts";
+import { createOpenAIAgentModel, DEFAULT_OPENAI_MODEL } from "./agent/openai.ts";
+import { createCheckoutRepoFiles } from "./agent/repo-files.ts";
 import { createGitHubClient } from "./github/octokit.ts";
 import type { ContextBundle } from "./intake/types.ts";
 import { runPipeline } from "./pipeline.ts";
@@ -51,6 +55,39 @@ function summarizeBundle(bundle: ContextBundle): string {
 	return lines.join("\n");
 }
 
+// Anthropic first-party rates per million tokens, used only for the printed
+// estimate. Unknown models simply skip the dollar line.
+const MODEL_PRICES: Record<string, { input: number; output: number }> = {
+	"claude-opus-5": { input: 5, output: 25 },
+};
+
+function summarizeVerdict(result: DiagnosisResult, model: string): string {
+	const { verdict, usage } = result;
+	const lines = [
+		`Verdict: ${verdict.classification} (confidence ${verdict.confidence.toFixed(2)}${result.budgetExhausted ? ", budget exhausted" : ""})`,
+		`  root cause: ${verdict.rootCause}`,
+		`  failing test: ${verdict.failingTest ?? "(none identified)"}`,
+		`  introduced by: ${verdict.introducedBy ?? "(unknown)"}`,
+		`  suggested owner: ${verdict.suggestedOwner ?? "(unknown)"}`,
+		verdict.fixProposed
+			? `  fix proposed: ${verdict.fixSummary ?? "(no summary)"}`
+			: "  fix proposed: no",
+	];
+	const totalTokens = usage.inputTokens + usage.outputTokens;
+	let costNote = "";
+	const prices = MODEL_PRICES[model];
+	if (prices) {
+		const dollars =
+			(usage.inputTokens / 1_000_000) * prices.input +
+			(usage.outputTokens / 1_000_000) * prices.output;
+		costNote = `, est. $${dollars.toFixed(2)}`;
+	}
+	lines.push(
+		`  agent: ${result.turns} turns, ${result.toolCalls} tool calls, ${totalTokens} tokens (${usage.cacheReadInputTokens} cached)${costNote}`,
+	);
+	return lines.join("\n");
+}
+
 function summarizeReproduction(result: ReproductionResult): string {
 	const lines = [
 		`Sandbox: ${result.kind}`,
@@ -74,6 +111,16 @@ program
 	.option("--out <dir>", "dump the assembled context bundle as JSON")
 	.option("--recipe <id>", "override the reproduction recipe")
 	.option("--image <tag>", "override the reproduction container image")
+	.option("--no-diagnose", "stop after reproduction; skip the diagnosis agent")
+	.option(
+		"--provider <name>",
+		"model provider for the diagnosis agent (anthropic | openai)",
+		"anthropic",
+	)
+	.option(
+		"--model <id>",
+		`model for the diagnosis agent (default: ${DEFAULT_MODEL} / ${DEFAULT_OPENAI_MODEL} per provider)`,
+	)
 	.action(
 		async (
 			repoArg: string,
@@ -83,12 +130,23 @@ program
 				out?: string;
 				recipe?: string;
 				image?: string;
+				diagnose: boolean;
+				provider: string;
+				model?: string;
 			},
 		) => {
 			const [owner, repo] = repoArg.split("/");
 			if (!owner || !repo) {
 				throw new Error(`Expected owner/repo, got "${repoArg}"`);
 			}
+			if (opts.provider !== "anthropic" && opts.provider !== "openai") {
+				program.error(
+					`unknown provider "${opts.provider}" — expected "anthropic" or "openai"`,
+				);
+			}
+			const model =
+				opts.model ??
+				(opts.provider === "openai" ? DEFAULT_OPENAI_MODEL : DEFAULT_MODEL);
 			// program.error() prints and exits, so `token` is a plain string
 			// past this line.
 			const token =
@@ -96,6 +154,13 @@ program
 				program.error(
 					"GITHUB_TOKEN is not set — copy .env.example to .env and add a fine-grained PAT",
 				);
+			const keyName =
+				opts.provider === "openai" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY";
+			if (opts.diagnose && !process.env[keyName]) {
+				program.error(
+					`${keyName} is not set — add it to .env, or pass --no-diagnose to stop after reproduction`,
+				);
+			}
 			// The CLI is a thin caller: it builds the event, injects the
 			// GitHub client, and observes via hooks. All triage logic lives
 			// behind runPipeline.
@@ -109,6 +174,15 @@ program
 				{
 					github: createGitHubClient(token),
 					sandbox: createDockerSandboxRunner(token),
+					...(opts.diagnose
+						? {
+								model:
+									opts.provider === "openai"
+										? createOpenAIAgentModel({ model })
+										: createAnthropicAgentModel({ model }),
+								repoFiles: createCheckoutRepoFiles(token),
+							}
+						: {}),
 				},
 				{
 					// Fires when Stage 1 completes; how to present the bundle
@@ -136,6 +210,17 @@ program
 							);
 							await writeFile(file, JSON.stringify(result, null, "\t"));
 							console.log(`Reproduction written to ${file}`);
+						}
+					},
+					onVerdict: async (result) => {
+						console.log(summarizeVerdict(result, model));
+						if (opts.out) {
+							const file = join(
+								opts.out,
+								`${owner}-${repo}-run${opts.runId}.verdict.json`,
+							);
+							await writeFile(file, JSON.stringify(result, null, "\t"));
+							console.log(`Verdict written to ${file}`);
 						}
 					},
 				},

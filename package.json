@@ -23,10 +23,11 @@
 	},
 	"license": "MIT",
 	"dependencies": {
-		"@anthropic-ai/sdk": "^0.39.0",
+		"@anthropic-ai/sdk": "^0.122.0",
 		"commander": "^14.0.0",
 		"dockerode": "^5.0.1",
 		"octokit": "^4.1.0",
+		"openai": "^7.8.0",
 		"zod": "^4.1.13"
 	},
 	"devDependencies": {

@@ -1,3 +1,8 @@
+import type { DiagnosisBudget, DiagnosisResult } from "./agent/diagnose.ts";
+import { diagnose } from "./agent/diagnose.ts";
+import type { AgentModel } from "./agent/model.ts";
+import type { RepoFilesFactory } from "./agent/repo-files.ts";
+import { unavailableRepoFiles } from "./agent/repo-files.ts";
 import type { GitHubApi } from "./github/api.ts";
 import { assembleContext } from "./intake/intake.ts";
 import type { ContextBundle } from "./intake/types.ts";
@@ -13,6 +18,11 @@ import type { FailureEvent, PipelineOutcome, RepoConfig } from "./types.ts";
 export interface PipelineDeps {
 	github: GitHubApi;
 	sandbox: SandboxRunner;
+	// Absent model → Stage 3 is skipped. This is the one switch behind
+	// --no-diagnose, missing API keys, and intake-only callers.
+	model?: AgentModel;
+	repoFiles?: RepoFilesFactory;
+	diagnosisBudget?: DiagnosisBudget;
 }
 
 // Observation points for callers (CLI summaries, bundle dumps); these grow
@@ -22,6 +32,7 @@ export interface PipelineDeps {
 export interface PipelineHooks {
 	onContextBundle?: (bundle: ContextBundle) => void | Promise<void>;
 	onReproductionResult?: (result: ReproductionResult) => void | Promise<void>;
+	onVerdict?: (result: DiagnosisResult) => void | Promise<void>;
 }
 
 /**
@@ -59,12 +70,26 @@ export async function runPipeline(
 	});
 	await hooks.onReproductionResult?.(reproduction);
 
-	// Stage 3 — Agentic diagnosis → structured Verdict
+	// Stage 3 — Agentic diagnosis → structured Verdict.
+	if (!deps.model) {
+		return {
+			kind: "skipped",
+			reason: `intake + sandbox reproduction complete (sandbox: ${reproduction.kind} — ${reproduction.reason}); diagnosis skipped: no model configured`,
+		};
+	}
+	const diagnosis = await diagnose(deps.model, {
+		bundle: intake.bundle,
+		reproduction,
+		sandbox: deps.sandbox,
+		repoFiles: deps.repoFiles ?? unavailableRepoFiles,
+		budget: deps.diagnosisBudget,
+	});
+	await hooks.onVerdict?.(diagnosis);
+
 	// Stage 4 — Fix & verify (gated on confidence + config.mode)
 	// Stage 5 — Action gate (PR / comment / dry-run)
 	// Stage 6 — Trace + record outcome
-	return {
-		kind: "skipped",
-		reason: `intake + sandbox reproduction complete (sandbox: ${reproduction.kind} — ${reproduction.reason}); pipeline stages 3–6 not implemented yet`,
-	};
+	// Until stages 4–5 exist, every run is effectively a dry run: report the
+	// verdict, take no outward action. Stage 5 will branch on config.mode.
+	return { kind: "dry-run", verdict: diagnosis.verdict };
 }

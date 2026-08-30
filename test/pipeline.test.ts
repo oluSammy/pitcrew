@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
+import type { DiagnosisResult } from "../src/agent/diagnose.ts";
 import type { GitHubApi } from "../src/github/api.ts";
 import { runPipeline } from "../src/pipeline.ts";
 import type { SandboxRunner } from "../src/sandbox/runner.ts";
 import type { ReproductionResult } from "../src/sandbox/types.ts";
+import type { Verdict } from "../src/types.ts";
 import { defaultRepoConfig } from "../src/types.ts";
+import {
+	assistantToolUse,
+	FakeAgentModel,
+	messageWith,
+} from "./helpers/agent.ts";
 
 const github: GitHubApi = {
 	getWorkflowRun: async () => ({
@@ -57,8 +64,19 @@ const sandbox: SandboxRunner = {
 	stop: async () => undefined,
 };
 
-describe("runPipeline Stage 2", () => {
-	it("reproduces a failure, emits the hook, and reports stage completion", async () => {
+const verdict: Verdict = {
+	classification: "regression",
+	confidence: 0.9,
+	rootCause: "a broken assertion",
+	failingTest: "test/example.test.ts > fails",
+	introducedBy: "bad000",
+	fixProposed: true,
+	fixSummary: "revert the assertion",
+	suggestedOwner: null,
+};
+
+describe("runPipeline", () => {
+	it("without a model: reproduces, emits the hook, and skips diagnosis", async () => {
 		let observed: ReproductionResult | undefined;
 
 		const outcome = await runPipeline(
@@ -76,7 +94,34 @@ describe("runPipeline Stage 2", () => {
 		expect(outcome.kind).toBe("skipped");
 		if (outcome.kind === "skipped") {
 			expect(outcome.reason).toContain("sandbox: reproduced");
-			expect(outcome.reason).toContain("stages 3–6 not implemented");
+			expect(outcome.reason).toContain("diagnosis skipped: no model");
 		}
+	});
+
+	it("with a model: diagnoses, fires onVerdict, and reports a dry run", async () => {
+		const model = new FakeAgentModel([
+			messageWith([assistantToolUse("t1", "submit_verdict", verdict)], {
+				stopReason: "tool_use",
+			}),
+		]);
+		let observed: DiagnosisResult | undefined;
+
+		const outcome = await runPipeline(
+			{ owner: "acme", repo: "widgets", runId: 100 },
+			defaultRepoConfig,
+			{ github, sandbox, model },
+			{
+				onVerdict: (result) => {
+					observed = result;
+				},
+			},
+		);
+
+		expect(outcome).toEqual({ kind: "dry-run", verdict });
+		expect(observed?.verdict).toEqual(verdict);
+		expect(observed?.usage.inputTokens).toBeGreaterThan(0);
+		// The first request carries the context digest from Stage 1.
+		const first = model.requests[0];
+		expect(first?.messages[0]?.content).toContain("acme/widgets");
 	});
 });
